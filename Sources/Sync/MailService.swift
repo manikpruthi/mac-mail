@@ -580,11 +580,12 @@ final class MailService {
             do {
                 let data = try await Task.detached { try MessageBuilder.build(message) }.value
                 mime = data
-                safetyDraftID = try await engine.saveDraft(data, messageID: message.messageID)
+                let draft = await Task.detached { MessageBuilder.draft(data, bcc: message.bcc) }.value
+                safetyDraftID = try await engine.saveDraft(draft, messageID: message.messageID)
             } catch {
                 // The safety copy failed; the send itself can still go out.
             }
-            // The Bcc line never travels in draft MIME; it is kept on the row so reopening restores it.
+            // Keep a local copy for servers that strip Bcc from saved drafts.
             if let id = safetyDraftID, !message.bcc.isEmpty {
                 self.store.setBcc(ids: [id], bcc: message.bcc.map { $0.full }.joined(separator: ", "))
             }
@@ -600,7 +601,7 @@ final class MailService {
             }
             var finishing = false
             do {
-                try await engine.send(message, progress: { if case .finishing = $0 { finishing = true } })
+                try await engine.send(message, mime: mime, progress: { if case .finishing = $0 { finishing = true } })
                 self.afterSent(engine: engine, safetyDraft: safetyDraft, replyTo: p.replyTo, draftToDelete: p.draftToDelete)
                 onResult(.sent)
             } catch {

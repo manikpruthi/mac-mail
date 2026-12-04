@@ -30,6 +30,14 @@ struct OutgoingMessage {
 
 /// Builds RFC 5322 / MIME messages with CRLF line endings.
 enum MessageBuilder {
+    /// Adds Bcc only to a saved draft. Keep the original recipient-delivered MIME for SMTP and Sent.
+    static func draft(_ mime: Data, bcc: [EmailAddress]) -> Data {
+        let recipients = bcc.filter { MailSafety.isValidAddrSpec($0.email) }
+        guard !recipients.isEmpty else { return mime }
+        let header = foldHeader("Bcc: " + recipients.map(encodeAddress).joined(separator: ", ")) + "\r\n"
+        return Data(header.utf8) + mime
+    }
+
     static func build(_ m: OutgoingMessage, date: Date = Date()) throws -> Data {
         let to = m.to.filter { MailSafety.isValidAddrSpec($0.email) }
         let cc = m.cc.filter { MailSafety.isValidAddrSpec($0.email) }

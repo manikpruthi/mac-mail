@@ -435,6 +435,9 @@ MainActor.assumeIsolated {
     // Body index + B-38 backfill path.
     if let id = inboxUID1 { store.saveBody(id, html: "<p>quarterly <b>forecast</b></p>", text: nil) }
     check("body search", store.search(SearchQuery.parse("forecast")).count == 1)
+    check("local search spans headers and body", store.search(SearchQuery.parse("budget forecast")).map { $0.uid } == [1])
+    check("a phrase cannot span the header and body", store.search(SearchQuery.parse("\"review quarterly\"")).isEmpty)
+    check("server-only filtering never widens local results", store.search(SearchQuery.parse("from:ann filename:budget.pdf")).isEmpty)
     // O-06: aggregate unread counts agree with the per-folder rule.
     let agg = store.unreadCounts()
     check("aggregate unread", agg[inbox.id] == store.unreadCount(folderID: inbox.id) && agg[inbox.id] == 1)

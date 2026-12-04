@@ -393,7 +393,7 @@ final class AccountEngine {
                 uids.subtract(locallyRemovedUIDs(folderID: folderID, folder: folder))
                 // Newest first, so the top of the list fills in within the first round trip.
                 for chunk in uids.sorted(by: >).chunked(200) {
-                    let headers = try await c.fetchHeaders(imapUIDSet(chunk))
+                    let headers = try await c.fetchHeaders(imapUIDSet(chunk), includeBcc: folder.role == .drafts)
                     // A write that fails throws out of here: UIDNEXT must not move past the missing rows (C-10).
                     try store.insertChecked(folderID: folderID, headers)
                     NotificationCenter.default.postMailDataChanged(.folder(folderID))
@@ -405,7 +405,7 @@ final class AccountEngine {
             } else {
                 let next = state.uidNext > 0 ? state.uidNext : (store.maxUID(folderID: folderID).map { $0 + 1 } ?? 1)
                 if info.uidNext == 0 || info.uidNext > next {
-                    let headers = try await c.fetchHeaders("\(next):*").filter { $0.uid >= next }
+                    let headers = try await c.fetchHeaders("\(next):*", includeBcc: folder.role == .drafts).filter { $0.uid >= next }
                     try store.insertChecked(folderID: folderID, headers)
                     newHeaders = headers
                     if !headers.isEmpty { rowsChanged = true }
@@ -639,7 +639,7 @@ final class AccountEngine {
                 let removed = self.locallyRemovedUIDs(folderID: folderID, folder: folder)
                 let older = found.filter { !removed.contains($0) }.sorted(by: >).prefix(200)
                 guard !older.isEmpty else { return [] }
-                return try await c.fetchHeaders(imapUIDSet(older))
+                return try await c.fetchHeaders(imapUIDSet(older), includeBcc: folder.role == .drafts)
             }
             try store.insertChecked(folderID: folderID, headers)
             NotificationCenter.default.postMailDataChanged(.folder(folderID))
@@ -944,7 +944,7 @@ final class AccountEngine {
                 let removed = self.locallyRemovedUIDs(folderID: scope.id, folder: scope)
                 let missing = newest.filter { !known.contains($0) && !removed.contains($0) }
                 try Task.checkCancellation()
-                let headers = missing.isEmpty ? [] : try await c.fetchHeaders(imapUIDSet(missing))
+                let headers = missing.isEmpty ? [] : try await c.fetchHeaders(imapUIDSet(missing), includeBcc: scope.role == .drafts)
                 try self.store.insertChecked(folderID: scope.id, headers)
                 Debug.log("server search '\(query.gmailRaw)' in \(scope.name): \(newest.count) hits, \(headers.count) new, \(Debug.ms(since: t0))")
                 return self.store.ids(folderID: scope.id, uids: newest)
@@ -1103,7 +1103,7 @@ final class AccountEngine {
             let headers = try await syncGate.run { () async throws -> [ParsedHeader] in
                 let c = try await client(.sync)
                 try self.verifySelection(try await c.ensureSelected(folder.path, readOnly: true), folder: folder)
-                return try await c.fetchHeaders(imapUIDSet(uids))
+                return try await c.fetchHeaders(imapUIDSet(uids), includeBcc: folder.role == .drafts)
             }
             try store.insertChecked(folderID: folder.id, headers)
             NotificationCenter.default.postMailDataChanged(.folder(folder.id))
@@ -1150,10 +1150,15 @@ final class AccountEngine {
     }
 
     /// Sends through SMTP. Gmail files a copy in Sent itself; other servers get an APPEND.
-    func send(_ message: OutgoingMessage, progress: ((SMTPClient.Stage) -> Void)? = nil) async throws {
+    func send(_ message: OutgoingMessage, mime: Data? = nil, progress: ((SMTPClient.Stage) -> Void)? = nil) async throws {
         let endpoint = try await smtpEndpoint
         // MIME building (attachment reads + base64) runs off the main actor (O-04).
-        let data = try await Task.detached(priority: .userInitiated) { try MessageBuilder.build(message) }.value
+        let data: Data
+        if let mime {
+            data = mime
+        } else {
+            data = try await Task.detached(priority: .userInitiated) { try MessageBuilder.build(message) }.value
+        }
         try await SMTPClient.send(endpoint, from: account.email, recipients: message.allRecipients, message: data,
                                   progress: progress)
         await fileSentCopy(data)
