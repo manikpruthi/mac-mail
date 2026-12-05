@@ -477,21 +477,24 @@ final class Store {
     /// The whole batch is one transaction, so a failure leaves none of it behind for the next sync to skip.
     func insertChecked(folderID: Int64, _ headers: [ParsedHeader]) throws {
         guard !headers.isEmpty else { return }
+        let isDraftFolder = folder(folderID)?.role == .drafts
         try db.transactionChecked {
             for h in headers {
                 try db.runChecked("""
                     INSERT INTO messages(folder_id, uid, gmsgid, thrid, date, size, flags, has_att, subject, from_name,
-                        from_addr, to_list, cc_list, reply_to, message_id, in_reply_to, refs, list_unsub, structure)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        from_addr, to_list, cc_list, reply_to, message_id, in_reply_to, refs, list_unsub, structure, bcc)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?, ''))
                     ON CONFLICT(folder_id, uid) DO UPDATE SET flags=excluded.flags, gmsgid=excluded.gmsgid,
                         thrid=excluded.thrid, date=excluded.date, size=excluded.size, has_att=excluded.has_att,
                         subject=excluded.subject, from_name=excluded.from_name, from_addr=excluded.from_addr,
                         to_list=excluded.to_list, cc_list=excluded.cc_list, reply_to=excluded.reply_to,
                         message_id=excluded.message_id, in_reply_to=excluded.in_reply_to, refs=excluded.refs,
-                        list_unsub=excluded.list_unsub, structure=COALESCE(excluded.structure, structure)
+                        list_unsub=excluded.list_unsub, structure=COALESCE(excluded.structure, structure),
+                        bcc=COALESCE(?, messages.bcc)
                     """, [folderID, h.uid, h.gmailID, h.threadID, h.date, h.size, h.flags.rawValue, h.hasAttachments,
                           h.subject, h.from.name, h.from.email.lowercased(), h.toList, h.ccList, h.replyTo, h.messageID,
-                          h.inReplyTo, h.references, h.listUnsubscribe, h.structureJSON])
+                          h.inReplyTo, h.references, h.listUnsubscribe, h.structureJSON,
+                          isDraftFolder ? h.bcc : nil, isDraftFolder ? h.bcc : nil])
             }
         }
     }
@@ -889,7 +892,7 @@ final class Store {
     /// operators and filters via SQL. Header filters (from/to/cc/subject) run through the header index too,
     /// so they never scan every cached message (W-02).
     func search(_ q: SearchQuery, folderID: Int64? = nil, limit: Int = 2000) -> [MessageRow] {
-        guard q.hasLocalCriteria else { return [] }
+        guard q.serverOnly.isEmpty, q.hasLocalCriteria else { return [] }
         var sql = "SELECT \(rowCols) FROM messages m JOIN folders f ON f.id=m.folder_id"
         var conds: [String] = []
         var args: [Any?] = []
@@ -899,9 +902,10 @@ final class Store {
             .filter { $0.unicodeScalars.contains { CharacterSet.alphanumerics.contains($0) } }
             .map { "\"" + $0.replacingOccurrences(of: "\"", with: "") + "\"*" }
         if !words.isEmpty {
-            let match = words.joined(separator: " ")
-            conds.append("(m.id IN (SELECT rowid FROM fts WHERE fts MATCH ?) OR m.id IN (SELECT rowid FROM body_fts WHERE body_fts MATCH ?))")
-            args += [match, match]
+            for match in words {
+                conds.append("(m.id IN (SELECT rowid FROM fts WHERE fts MATCH ?) OR m.id IN (SELECT rowid FROM body_fts WHERE body_fts MATCH ?))")
+                args += [match, match]
+            }
         } else if !q.words.isEmpty {
             conds.append("0") // Only unsearchable words: nothing can match them.
         }

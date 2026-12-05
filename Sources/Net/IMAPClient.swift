@@ -859,21 +859,22 @@ actor IMAPClient {
 
     // MARK: High-level helpers
 
-    func headerItems() -> String {
+    func headerItems(includeBcc: Bool = false) -> String {
         var items = "UID FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE"
         if isGmail { items += " X-GM-MSGID X-GM-THRID" }
-        items += " BODY.PEEK[HEADER.FIELDS (FROM TO CC SUBJECT DATE MESSAGE-ID IN-REPLY-TO REFERENCES REPLY-TO LIST-UNSUBSCRIBE)]"
+        let bcc = includeBcc ? " BCC" : ""
+        items += " BODY.PEEK[HEADER.FIELDS (FROM TO CC SUBJECT DATE MESSAGE-ID IN-REPLY-TO REFERENCES REPLY-TO LIST-UNSUBSCRIBE\(bcc))]"
         return "(\(items))"
     }
 
     /// Fetches and parses header rows for a set of UIDs (or sequence numbers).
-    func fetchHeaders(_ set: String, uid: Bool = true) async throws -> [ParsedHeader] {
-        let results = try await fetch(set, items: headerItems(), uid: uid)
+    func fetchHeaders(_ set: String, uid: Bool = true, includeBcc: Bool = false) async throws -> [ParsedHeader] {
+        let results = try await fetch(set, items: headerItems(includeBcc: includeBcc), uid: uid)
         let gmail = isGmail
-        return results.compactMap { Self.parseHeader($0, gmail: gmail) }
+        return results.compactMap { Self.parseHeader($0, gmail: gmail, includeBcc: includeBcc) }
     }
 
-    static func parseHeader(_ r: FetchResult, gmail: Bool) -> ParsedHeader? {
+    static func parseHeader(_ r: FetchResult, gmail: Bool, includeBcc: Bool = false) -> ParsedHeader? {
         // An unsolicited flag update (`* 5 FETCH (UID 9 FLAGS (..))`) can arrive in the middle of a header
         // fetch; without the header block it is not a message row and must not be stored as a blank one.
         guard let uid = r.uid, let headerData = r.item(prefix: "BODY[HEADER")?.data else { return nil }
@@ -897,7 +898,7 @@ actor IMAPClient {
             toList: h["to"] ?? "", ccList: h["cc"] ?? "", replyTo: h["reply-to"] ?? "",
             messageID: h["message-id"] ?? "", inReplyTo: h["in-reply-to"] ?? "", references: h["references"] ?? "",
             listUnsubscribe: h["list-unsubscribe"] ?? "", structureJSON: structure?.json(),
-            hasAttachments: structure?.hasAttachments ?? false)
+            hasAttachments: structure?.hasAttachments ?? false, bcc: includeBcc ? h["bcc"] : nil)
     }
 
     /// Fetches decoded text for the given parts of one message in a single round trip.

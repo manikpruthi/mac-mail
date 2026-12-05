@@ -265,6 +265,7 @@ struct ParsedHeader {
     var listUnsubscribe: String
     var structureJSON: String?
     var hasAttachments: Bool
+    var bcc: String? = nil
 }
 
 struct StoredBody {

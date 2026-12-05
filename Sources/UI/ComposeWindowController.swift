@@ -1334,15 +1334,16 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTok
         let old = draftRow
         // A draft whose attachments or images couldn't all be loaded back is not a full replacement.
         let complete = missingAttachments.isEmpty
-        let bccLine = addresses(bccField).map { $0.full }.joined(separator: ", ")
         Task { [weak self] in
             guard let self else { done(false); return }
             do {
-                let data = try await Task.detached { try MessageBuilder.build(message) }.value
+                let data = try await Task.detached {
+                    try MessageBuilder.draft(MessageBuilder.build(message), bcc: message.bcc)
+                }.value
                 let newID = try await engine.saveDraft(data, messageID: messageID)
-                // The replacement row is found by its Message-ID, never by subject; tag it with the Bcc
-                // line, which never travels in the draft MIME (BUG-19 / B-09).
-                if let newID { MailService.shared.store.setBcc(ids: [newID], bcc: bccLine) }
+                if let newID {
+                    MailService.shared.store.setBcc(ids: [newID], bcc: message.bcc.map { $0.full }.joined(separator: ", "))
+                }
                 // The old draft goes only once its replacement is confirmed on the server, and never if
                 // the replacement came out empty (V2-04, B-01).
                 let hasContent = !message.textBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
