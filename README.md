@@ -107,13 +107,13 @@ Graphic emails look the way the sender designed them. Small images load automati
   - Reading-pane zoom (⌘+ / ⌘- / ⌘0) and the light-background choice are remembered (zoom globally, light background per sender).
   - VoiceOver reads each message row as one line (unread, flagged, sender, subject, time) and announces toasts.
   - Can be set as the default email app.
-- **Native and small.** AppKit only, no third-party libraries, a 5.4 MB universal binary (Apple silicon + Intel).
+- **Native and small.** AppKit only, no third-party libraries, a 3.3 MB Apple silicon (`arm64`) binary.
 
 ![New message started from a shared file](docs/screenshots/compose.png)
 
 ## Requirements
 
-- macOS 14 Sonoma or later (Apple silicon or Intel).
+- macOS 14 Sonoma or later (Apple silicon / `arm64`).
 - A Gmail account with **2-Step Verification** turned on and an **App Password** (see Permissions), or any IMAP/SMTP account that accepts a password over TLS or STARTTLS.
 - To build from source: Xcode Command Line Tools with Swift 6 (`xcode-select --install`).
 
@@ -121,20 +121,20 @@ Graphic emails look the way the sender designed them. Small images load automati
 
 ### Option 1: DMG
 
-1. Run `./package.sh` (or download a release), then open `release/MacMail-<version>-<build>-universal.dmg` (a `.sha256` checksum sits next to it). DMGs aren't committed to git; older ones in `release/` are kept.
+1. Run `./package.sh` (or download the `mac-mail-arm64-dmg` artifact from a manual GitHub Actions run — see [docs/releasing.md](docs/releasing.md)), then open `release/MacMail-<version>-<build>-arm64.dmg` (a `.sha256` checksum sits next to it). DMGs aren't committed to git; older ones in `release/` are kept.
 2. Drag **Mac Mail.app** into `Applications`.
-3. Open it from Applications. A locally built DMG is ad-hoc signed, so the first time, right-click → **Open**; a Developer ID build that `package.sh` notarised opens normally.
+3. Open it from Applications. Locally built and GitHub Actions DMGs are **ad-hoc signed** and **not notarised**, so the first time, right-click → **Open**; a Developer ID build that `package.sh` notarised opens normally.
 4. Click **Add Account…**, then enter your Gmail address and App Password.
 
 ### Option 2: Build from source
 
 ```bash
-./build.sh            # debug build → ~/Library/Caches/MacMailBuild/Mac Mail.app
-./build.sh release    # optimized universal build
-./package.sh          # release build + release/MacMail-<version>.dmg
+./build.sh            # debug arm64 build → ~/Library/Caches/MacMailBuild/Mac Mail.app
+./build.sh release    # optimized arm64 build
+./package.sh          # release build + release/MacMail-<version>-<build>-arm64.dmg
 ```
 
-- `MAC_MAIL_ARCHS=arm64 ./build.sh` builds one architecture for faster local iteration; a release build refuses anything but both slices, and every build checks the slices are really there.
+- Builds default to Apple silicon (`arm64`) for both debug and release (`MAC_MAIL_ARCHS=arm64`), and every build checks the requested slices are really there. Set `MAC_MAIL_ARCHS="arm64 x86_64"` only if you explicitly want a universal build.
 - `build.sh` compiles into a staging folder and replaces the previous app only after compiling and signing succeed, so a compile error never leaves you without a working build.
 - The build number (`CFBundleVersion`) is the git commit count; the version comes from `Resources/Info.plist`. The macOS minimum is read from `LSMinimumSystemVersion` there too.
 - `build.sh` runs the offline selftest first; `MAC_MAIL_SKIP_SELFTEST=1` skips it.
@@ -142,7 +142,7 @@ Graphic emails look the way the sender designed them. Small images load automati
 - `package.sh` notarises, staples and verifies the DMG only when `MAC_MAIL_NOTARY_PROFILE=<notarytool profile>` is set; it refuses to notarise without a Developer ID identity, and with no profile it notes that the build isn't notarised.
 - `package.sh` verifies the signature, includes LICENSE and README in the DMG, mounts the finished image to check the app inside, and writes a SHA-256 checksum.
 - `tools/clean.sh` removes local build output and worker state.
-- CI (`.github/workflows/selftest.yml`) runs the selftest and type-checks **every** source file on each push to `main` and each pull request.
+- Automatic CI is disabled; `.github/workflows/manual-build.yml` (**Manual Build & Selftest**) runs on `macos-15` (`arm64`) only via manual `workflow_dispatch` (**Actions → Manual Build & Selftest → Run workflow** after commit and push) to typecheck all sources, run `tools/selftest.sh`, package the `arm64` DMG, and upload a 7-day artifact (see [docs/releasing.md](docs/releasing.md)).
 
 To run the offline checks by hand:
 
@@ -257,16 +257,17 @@ Messages that couldn't be sent are kept in `~/Library/Application Support/MacMai
 
 If a record can't be read back (damaged JSON, an unusable id, or a missing `message.eml`), it is moved to `~/Library/Application Support/MacMail/Outbox Corrupt` instead of being deleted, and the move is written to the diagnostics log (Settings → Storage → Export Diagnostics Log). Nothing else in the Outbox is affected. Items whose account was removed, and messages whose delivery is uncertain, show in the sidebar status too, where Retry or Delete is offered. If a message's folder can't be written or deleted, that decision is kept in a `<id>.decision` file beside it, so the message is never sent again by itself after a relaunch.
 
-More detail: [docs/architecture.md](docs/architecture.md), [docs/security.md](docs/security.md) and the decision records in [docs/adr/](docs/adr/).
+More detail: [docs/architecture.md](docs/architecture.md), [docs/security.md](docs/security.md), [docs/releasing.md](docs/releasing.md) and the decision records in [docs/adr/](docs/adr/).
 
 ## Project layout
 
 ```text
 mac-mail/
-├── .github/workflows/       selftest CI
-├── build.sh                 selftest + staged universal swiftc build, signed (hardened runtime;
+├── .github/workflows/       manual workflow_dispatch build & selftest (manual-build.yml)
+├── AGENTS.md                shared repository instructions for coding agents
+├── build.sh                 selftest + staged arm64 swiftc build, signed (hardened runtime;
 │                            Developer ID gets a secure timestamp)
-├── package.sh               release build + verified, versioned DMG + checksum; optional notarisation
+├── package.sh               release build + verified, versioned arm64 DMG + checksum; optional notarisation
 ├── Resources/
 │   ├── Info.plist           bundle id, version, mailto: handler, .eml viewer type, Dock-drop type
 │   ├── MacMail.entitlements hardened runtime, no exceptions

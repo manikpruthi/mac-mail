@@ -1,0 +1,74 @@
+name: Manual Build & Selftest
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  selftest-and-package:
+    name: Selftest & arm64 DMG
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify Apple Silicon runner
+        run: |
+          uname -a
+          test "$(uname -m)" = "arm64"
+          swift --version
+
+      - name: Lint Info.plist and entitlements
+        run: |
+          plutil -lint Resources/Info.plist Resources/MacMail.entitlements
+          test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' Resources/Info.plist)" = "14.0"
+
+      - name: Typecheck all Swift sources
+        run: |
+          swiftc -typecheck -swift-version 5 -module-name MacMail \
+            -sdk "$(xcrun --show-sdk-path)" -target arm64-apple-macos14.0 \
+            $(find Sources -name '*.swift' | sort)
+
+      - name: Run offline selftest
+        run: tools/selftest.sh
+
+      - name: Build and package arm64 DMG
+        env:
+          MAC_MAIL_BUILD_DIR: ${{ runner.temp }}/MacMailBuild
+          MAC_MAIL_SKIP_SELFTEST: "1"
+        run: ./package.sh
+
+      - name: Verify arm64-only binary, signature, and checksums
+        env:
+          MAC_MAIL_BUILD_DIR: ${{ runner.temp }}/MacMailBuild
+        run: |
+          set -euo pipefail
+          APP="$MAC_MAIL_BUILD_DIR/Mac Mail.app"
+          ARCHS="$(lipo -archs "$APP/Contents/MacOS/MacMail")"
+          echo "Built binary archs: $ARCHS"
+          test "$ARCHS" = "arm64"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          (cd release && shasum -a 256 MacMail-*.dmg > SHA256SUMS.txt)
+          (cd release && shasum -a 256 -c SHA256SUMS.txt && shasum -a 256 -c *.dmg.sha256)
+          ls -lh release/
+
+      - name: Upload macOS arm64 DMG artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mac-mail-arm64-dmg
+          path: |
+            release/MacMail-*.dmg
+            release/MacMail-*.dmg.sha256
+            release/SHA256SUMS.txt
+          retention-days: 7
+          if-no-files-found: error

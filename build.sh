@@ -1,10 +1,10 @@
 #!/bin/bash
-# Builds Mac Mail as a universal (arm64 + x86_64) app.
+# Builds Mac Mail for Apple Silicon (arm64) by default.
 #   ./build.sh            debug build
 #   ./build.sh release    optimised build (used by package.sh)
 # Environment:
 #   MAC_MAIL_BUILD_DIR      output folder (default ~/Library/Caches/MacMailBuild)
-#   MAC_MAIL_ARCHS          "arm64" for faster local iteration (release requires both)
+#   MAC_MAIL_ARCHS          target architectures (default "arm64"; set "arm64 x86_64" for universal)
 #   MAC_MAIL_SKIP_SELFTEST  skip the offline selftest
 #   MAC_MAIL_SIGN_IDENTITY  a "Developer ID Application: …" identity (secure timestamp); ad-hoc signing otherwise
 set -euo pipefail
@@ -15,7 +15,12 @@ BUNDLE_NAME="Mac Mail"
 BUILD_DIR="${MAC_MAIL_BUILD_DIR:-$HOME/Library/Caches/MacMailBuild}"
 APP="$BUILD_DIR/$BUNDLE_NAME.app"
 MODE="${1:-debug}"
-read -r -a ARCHS <<< "${MAC_MAIL_ARCHS:-arm64 x86_64}"
+read -r -a ARCHS <<< "${MAC_MAIL_ARCHS:-arm64}"
+
+if [ "${#ARCHS[@]}" -eq 0 ]; then
+    echo "error: MAC_MAIL_ARCHS must specify at least one architecture" >&2
+    exit 1
+fi
 
 SDK="$(xcrun --show-sdk-path)"
 # One source of truth for the deployment target (R-10).
@@ -24,10 +29,13 @@ MIN_MACOS="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' Resource
 if [ "$MODE" = "release" ] || [ "$MODE" = "--release" ]; then
     MODE="release"
     OPTIMIZATION=(-O -whole-module-optimization)
-    if [ "${#ARCHS[@]}" -ne 2 ]; then
-        echo "error: a release build must contain arm64 and x86_64 (unset MAC_MAIL_ARCHS)" >&2
-        exit 1
-    fi
+    case " ${ARCHS[*]} " in
+        *" arm64 "*) ;;
+        *)
+            echo "error: a release build must include arm64 (MAC_MAIL_ARCHS=\"${ARCHS[*]}\")" >&2
+            exit 1
+            ;;
+    esac
 else
     OPTIMIZATION=(-Onone -g)
 fi

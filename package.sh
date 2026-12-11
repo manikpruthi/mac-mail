@@ -26,7 +26,12 @@ APP="$BUILD_DIR/$APP_NAME.app"
 ./build.sh release
 
 BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")"
-DMG="$RELEASE_DIR/MacMail-$VERSION-$BUILD-universal.dmg"
+SLICES="$(lipo -archs "$APP/Contents/MacOS/MacMail")"
+case "$SLICES" in
+    *" "*) ARCH_TAG="universal" ;;
+    *) ARCH_TAG="$SLICES" ;;
+esac
+DMG="$RELEASE_DIR/MacMail-$VERSION-$BUILD-$ARCH_TAG.dmg"
 mkdir -p "$RELEASE_DIR"
 # Older releases are kept; only an artifact with this exact name is replaced (R-08).
 rm -f "$DMG" "$DMG.sha256"
