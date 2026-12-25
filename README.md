@@ -264,7 +264,6 @@ More detail: [docs/architecture.md](docs/architecture.md), [docs/security.md](do
 ```text
 mac-mail/
 ├── .github/workflows/       manual workflow_dispatch build & selftest (manual-build.yml)
-├── AGENTS.md                shared repository instructions for coding agents
 ├── build.sh                 selftest + staged arm64 swiftc build, signed (hardened runtime;
 │                            Developer ID gets a secure timestamp)
 ├── package.sh               release build + verified, versioned arm64 DMG + checksum; optional notarisation

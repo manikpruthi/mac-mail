@@ -9,8 +9,9 @@ build/
 .vscode/
 .idea/
 
-# Harness-specific local instruction files live in global config
+# Agent rules live in global config, never in the repo
 CLAUDE.md
+AGENTS.md
 GEMINI.md
 
 # /brag launch video output
@@ -26,3 +27,7 @@ release/
 # Selftest leftovers and other agents' local state
 .selftest-attachment.tmp
 .commandcode/
+
+# Local launch video assets and renders
+launch-film/
+launch-video/
